@@ -21,6 +21,21 @@ services:
       retries: 5
       start_period: 30s
 
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/bd-tarefas
+    ports:
+      - "8083:8083"
+    networks:
+      - tarefas_network
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   pgadmin:
     image: dpage/pgadmin4:9
     restart: unless-stopped
