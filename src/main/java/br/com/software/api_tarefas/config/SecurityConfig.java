@@ -1,5 +1,8 @@
 package br.com.software.api_tarefas.config;
 
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.JwtException;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -7,13 +10,10 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
-
-import javax.crypto.spec.SecretKeySpec;
-import java.nio.charset.StandardCharsets;
 
 @Configuration
 @EnableWebSecurity
@@ -25,11 +25,11 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         return http.csrf(csrf -> csrf.disable()) //Desabilitar CSRF
-                .cors(Customizer.withDefaults()) //Habilitar suporte ao CORS
-                .sessionManagement(session -> session  //Desabilitar sessões no servidor
+                .cors(Customizer.withDefaults()) //Habilitar CORS
+                .sessionManagement(session -> session //Desabilitar sessões no servidor
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth //Configurar permissões de acesso
-                        .requestMatchers(  //Liberar o Swagger
+                        .requestMatchers( //Liberar o Swagger
                                 "/swagger-ui.html",
                                 "/swagger-ui/**",
                                 "/v3/api-docs/**"
@@ -42,13 +42,36 @@ public class SecurityConfig {
 
     @Bean
     public JwtDecoder jwtDecoder() {
-        //Converter a chave GUID em bytes
-        var chave = jwtSecret.getBytes(StandardCharsets.UTF_8);
+        return token -> {
+            try {
 
-        //Configurar a chave de assinatura
-        var secretKey = new SecretKeySpec(chave, "HmacSHA256");
+                //Validar a assinatura e a expiração do token
+                //Utilizando a mesma biblioteca da API de autenticação
+                var resultado = Jwts.parser().setSigningKey(jwtSecret).parseClaimsJws(token);
 
-        //Configurar a validação do token JWT
-        return NimbusJwtDecoder.withSecretKey(secretKey).macAlgorithm(MacAlgorithm.HS256).build();
+                //Verificar o algoritmo de assinatura
+                if (!"HS256".equals(resultado.getHeader().getAlgorithm())) {
+                    throw new BadJwtException("Algoritmo JWT inválido.");
+                }
+
+                var claims = resultado.getBody(); //Obter os dados do token
+
+                //Verificar os campos obrigatórios
+                if (claims.getIssuedAt() == null || claims.getExpiration() == null || claims.getSubject() == null) {
+                    throw new BadJwtException("Token JWT incompleto.");
+                }
+
+                //Converter o token para o padrão do Spring Security
+                return Jwt.withTokenValue(token).headers(headers ->
+                                headers.putAll(resultado.getHeader()))
+                        .claims(dados -> dados.putAll(claims))
+                        .issuedAt(claims.getIssuedAt().toInstant())
+                        .expiresAt(claims.getExpiration().toInstant())
+                        .build();
+
+            } catch (JwtException | IllegalArgumentException e) {
+                throw new BadJwtException("Token JWT inválido ou expirado.", e);
+            }
+        };
     }
 }
