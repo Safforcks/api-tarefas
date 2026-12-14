@@ -21,3 +21,6 @@ spring:
 
 jwt:
   secret: da7a8711-7a4f-426f-a025-201806c660c9
+
+cors:
+  enable: http://localhost:4200/
